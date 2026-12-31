@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agrileaf · Video Plate Counter</title>
+  <link rel="stylesheet" href="{{ asset_url('style.css') }}">
+</head>
+<body>
+  <main>
+    <header><a class="brand" href="/">AGRILEAF <span>/ PLATE COUNTER</span></a><span class="local"><i></i> Runs on your computer · v2.4</span></header>
+    <section class="intro"><h1>Every plate.<br>A single count.</h1><p>Upload a stack photo or video, or scan with a live camera. Count the visible rims and review the numbered result.</p></section>
+    <form id="size-editor" style="display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:0 0 20px">
+      <label for="plate-size">Current plate size</label>
+      <input id="plate-size" maxlength="48" placeholder="e.g. 10 inch" style="padding:9px;border:1px solid #a9b7ac;border-radius:6px">
+      <button type="submit" style="padding:9px 16px;background:#165b42;color:white;border-radius:6px">Save size</button>
+      <span role="status" id="size-status"></span>
+      <span title="Connected browsers on the shared production dashboard. Tabs in the same browser count once."
+            style="display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:18px;background:#eaf4ee;color:#165b42;font-size:14px">
+        Shared dashboard viewers <strong id="viewer-count" role="status">Connecting…</strong>
+      </span>
+    </form>
+    <script>
+    (() => {
+      const form=document.querySelector('#size-editor'), input=form.querySelector('input'), status=form.querySelector('span');
+      async function update(save){
+        try {
+          const r=await fetch('/api/plate-size',save?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({plate_size:input.value})}:{});
+          if(!r.ok) throw Error();
+          const data=await r.json();
+          if(save || !input.value) input.value=data.plate_size==='Not set'?'':data.plate_size;
+          status.textContent=save?'Saved':'';
+        } catch {status.textContent=save?'Could not save size':'Could not load size';}
+      }
+      form.onsubmit=e=>{e.preventDefault();update(true)};
+      input.oninput=()=>status.textContent='';
+      update(false);
+    })();
+    </script>
+    <div class="workspace">
+      <section class="card controls">
+        <div class="section-title"><span class="step">01</span><h2>Choose your input</h2></div>
+        <div class="input-modes" role="group" aria-label="Scan input"><button id="mode-upload" type="button" aria-pressed="true">Upload image or video</button><button id="mode-live" type="button" aria-pressed="false">Live camera</button></div>
+        <div id="upload-panel">
+        <label class="drop" id="drop" for="video"><span class="upload-icon">↑</span><strong id="file-label">Choose an image or video, or drop it here</strong><span>Images: JPG, PNG, WebP, BMP · Videos: MP4, MOV, AVI, MKV, M4V</span><input type="file" id="video" accept=".jpg,.jpeg,.png,.webp,.bmp,.mp4,.mov,.avi,.mkv,.m4v"></label>
+        <label class="check"><input id="automatic" type="checkbox" checked> Start counting after upload</label>
+        <p class="small" id="video-info">Show both ends of one stack. Use a sharp photo or scan slowly in a video.</p>
+        <div id="preview-section" hidden><div class="preview"><img id="preview" alt="Uploaded stack preview"><div id="crop"></div></div><p class="caption">The green region should contain plate rims, clear of the side rails.</p></div>
+        </div>
+        <div id="camera-panel" hidden>
+          <p class="small">Enable your built-in or USB camera, line up the stack between the guides, then start a scan. Move slowly from one end to the other.</p>
+          <label for="camera-device">Camera source (index and name)</label>
+          <select id="camera-device" style="width:100%;padding:9px;margin:5px 0 10px;border:1px solid #bbb;border-radius:6px;background:white"><option>Detecting cameras…</option></select>
+          <button id="camera-enable" class="secondary" type="button">Enable camera</button>
+          <div id="camera-view" class="preview" hidden><video id="camera-video" autoplay muted playsinline aria-label="Live camera preview"></video><div id="camera-crop"></div><div class="camera-state"><span id="camera-status">PREVIEW · NOT SCANNING</span><span id="camera-clock">00:00</span></div></div>
+          <p id="camera-help" class="caption">Your browser will request camera permission. No microphone is used. Scans stay on this computer.</p>
+          <div class="camera-actions"><button id="camera-start" class="primary" type="button" disabled>Start scan <span>●</span></button><button id="camera-finish" class="primary" type="button" hidden>Finish scan <span>✓</span></button><button id="camera-cancel" class="text-button" type="button" hidden>Cancel scan</button></div>
+          <p id="hardware-status" class="caption" hidden></p>
+          <label class="check"><input id="live-preview-enabled" type="checkbox" checked> Show count while scanning</label>
+          <p class="caption">If received FPS drops, turn off the live count before starting your next scan. The final count still runs when you finish.</p>
+          <p class="caption">Capture targets 30 frames per second; the count updates separately. Live estimates can change. Show both ends, then finish. Maximum scan: 2 minutes. If “Unreliable scan” appears, recount before using the total.</p>
+        </div>
+        <details><summary>Adjust counting settings</summary>
+          <div class="setting"><label for="left">Stack region · left <output id="left-value">38.75%</output></label><input id="left" type="range" min="0" max="90" step=".25" value="38.75"></div>
+          <div class="setting"><label for="right">Stack region · right <output id="right-value">78%</output></label><input id="right" type="range" min="10" max="100" step=".25" value="78"></div>
+          <div class="setting"><label for="detector-mode">Rim detection</label><select id="detector-mode"><option value="tracing">Rim tracing</option><option value="adaptive" selected>Adaptive grayscale (2.5)</option><option value="binary">Fixed black/white threshold</option></select><small>Rim tracing follows each visible band across the stack and checks for a seam between neighboring bands.</small></div>
+          <div class="setting"><label for="threshold">Black / white threshold <output id="threshold-value">221</output></label><input id="threshold" type="range" min="1" max="254" value="221"><small>Moving this slider selects Fixed black/white threshold. Pixels above the cutoff are white. Lower it to include dimmer rims or raise it to suppress glare.</small></div>
+          <div class="setting"><label for="min_gap">Rim spacing <output id="min_gap-value">21 px</output></label><input id="min_gap" type="range" min="10" max="140" value="21"><small>Sets the distance over which Rim tracing looks for separation. Values refer to a 1920 px wide image.</small></div>
+          <div class="setting"><label for="prominence">Required edge contrast <output id="prominence-value">0.25</output></label><input id="prominence" type="range" min=".05" max=".60" step=".01" value=".25"><small>Higher values ignore weaker lines. Lower values recover fainter local rim contrast but may include more texture.</small></div>
+          <div class="setting"><label for="line_ratio">Line agreement to accept a rim <output id="line_ratio-value">2 of 10 lines</output></label><input id="line_ratio" type="range" min="0" max="1" step=".1" value="0.2"><small>In fixed black/white mode, at least this many lines must see a white band at the rim. Rim tracing also checks coverage on both sides. Off flags weak rims without excluding them for low agreement.</small></div>
+          <div class="setting"><label for="shadow_strength">Darken shadow gaps <output id="shadow_strength-value">100%</output></label><input id="shadow_strength" type="range" min="0" max="1" step=".05" value="1"><small>Applies to the review image in Rim tracing and Adaptive grayscale.</small></div>
+          <button id="reset" class="text-button" type="button">Restore defaults</button>
+        </details>
+        <button id="count" class="primary" disabled>Count plates <span>↗</span></button>
+        <div id="error" class="error" role="alert" hidden></div>
+      </section>
+      <section class="card results" aria-live="polite">
+        <div class="section-title"><span class="step">02</span><h2>Your count</h2><span id="badge" class="badge">READY WHEN YOU ARE</span></div>
+        <div id="empty" class="empty"><div class="plate-symbol"><i></i><i></i><i></i><i></i></div><h3>A clear view of your stack.</h3><p>Your total and a numbered image will appear here after counting.</p></div>
+        <div id="progress-panel" hidden><p id="progress-text">Uploading…</p><progress id="progress" max="100"></progress><p id="progress-detail" class="small">Keep this page open while the video is processed.</p></div>
+        <div id="result" hidden>
+          <div class="result-count-cards">
+          <section class="result-count" aria-labelledby="count-heading">
+            <h3 id="count-heading">Count</h3>
+            <div class="count-line"><strong id="total">—</strong><div><span id="count-kind" class="count-kind">plates detected</span><span id="count-subtitle">Review the numbered rims below</span></div></div>
+          </section>
+          <section class="result-count" aria-labelledby="adjustment-heading">
+            <h3 id="adjustment-heading">Plate adjustment</h3>
+            <div class="count-line"><strong id="adjustment-number">—</strong><div><span id="adjustment-action" class="count-kind">Finish the scan</span><span id="adjustment-target"></span></div></div>
+          </section>
+          </div>
+          <div class="checked-scans">
+            <p id="dino-live" class="scan-stats" hidden><span id="dino-live-status" role="status"></span> <a id="dino-live-report" hidden>Download review CSV</a></p>
+            <p class="scan-stats"><span id="scan-stats">Checked scans: —</span></p>
+            <details class="result-details">
+              <summary>Scan details</summary>
+              <button id="reset-tally" type="button" class="tally-reset">Reset tally</button>
+              <div id="warnings" class="notes"></div><div id="downloads" class="downloads"><a id="download-image" download>↓ Numbered image</a><span id="validation-info" hidden></span><a id="instances" hidden download>↓ YOLO regions</a><a id="download-phase" hidden download>↓ Phase boundaries</a><a id="download-json" download>↓ Count report</a></div>
+              <p class="caption" id="result-caption">Each red line marks one detected plate rim. This is an estimate based on visible edges.</p>
+            </details>
+          </div>
+          <section class="panorama-panel" aria-labelledby="panorama-heading">
+            <div class="panorama-header">
+              <h3 id="panorama-heading">Panorama</h3>
+              <div class="result-tools">
+                <button id="open-zoom" type="button" class="zoom-open">Zoom &amp; inspect</button>
+                <div id="mask-tools" hidden><button id="toggle-masks" type="button" aria-pressed="true">Hide YOLO marks</button></div>
+              </div>
+            </div>
+            <div class="result-image"><div class="mask-stack"><img id="mask-layer" alt="" hidden><img id="numbered" alt="Panorama of the stack with each detected plate rim numbered"></div></div>
+          </section>
+        </div>
+      </section>
+    </div>
+    <section class="card production-history" id="production-history" aria-labelledby="production-title">
+      <div class="production-heading">
+        <div><h2 id="production-title">Production data</h2><p>All retained scans, including archived tallies</p></div>
+        <a href="/api/production.xlsx" download hidden>Download Excel</a>
+      </div>
+      <form class="production-date-export" id="stack-size-form">
+        <label>Verified stack size <input name="size" type="number" min="1" max="10000" step="1" required></label>
+        <button type="submit">Save stack size</button>
+        <p id="stack-size-status" role="status"></p>
+      </form>
+      <form class="production-date-export" action="/api/production.xlsx" method="get">
+        <label>From <input type="date" name="from"></label>
+        <label>To <input type="date" name="to"></label>
+        <button type="submit">Download by date</button>
+        <p>Uses local detection dates and includes archived scans.</p>
+      </form>
+      <dl>
+        <div><dt>Completed scans</dt><dd data-metric="total">—</dd></div>
+        <div><dt>Plates detected</dt><dd data-metric="plates">—</dd></div>
+        <div><dt>Today's scans</dt><dd data-metric="daily_scans">—</dd></div>
+        <div><dt>Today's production</dt><dd data-metric="daily_production">—</dd><p data-daily-target>Plates in matching stacks</p></div>
+      </dl>
+      <p data-status>Loading production history…</p>
+      <h3>Recent scans</h3>
+      <div class="production-table">
+        <table><thead><tr><th scope="col">Detected at</th><th scope="col">Plate size</th><th scope="col">Detected plates</th></tr></thead><tbody></tbody></table>
+      </div>
+    </section>
+    <footer>Local processing. Videos stay on this computer. <span>Designed for vertical scans of stacked leaf plates.</span></footer>
+  </main>
+  <div id="zoom-modal" class="zoom-modal" hidden role="dialog" aria-modal="true" aria-label="Zoom and inspect the stack">
+    <div class="zoom-bar">
+      <strong>Zoom &amp; inspect</strong><span id="zoom-live" class="zoom-live" hidden>● LIVE</span><span id="zoom-note" class="zoom-note"></span>
+      <div class="zoom-tools">
+        <button id="zoom-out" type="button" aria-label="Zoom out">−</button><span id="zoom-level">100%</span><button id="zoom-in" type="button" aria-label="Zoom in">+</button><button id="zoom-fit" type="button">Fit</button>
+        <button id="zoom-pause" type="button" aria-pressed="false" hidden title="Freeze the picture while you look closely">Pause</button>
+        <button id="zoom-masks" hidden type="button" aria-pressed="true">YOLO masks</button>
+        <button id="zoom-lines" type="button" aria-pressed="true" title="Show or hide the numbered lines to see the plates clearly">Lines</button>
+        <label>Go to rim <input id="zoom-rim" type="number" min="1" value="1"></label>
+        <span id="zoom-flags" hidden><button id="zoom-prev" type="button" aria-label="Previous rim to check">◀</button> check ? <button id="zoom-next" type="button" aria-label="Next rim to check">▶</button></span>
+        <button id="zoom-close" type="button" aria-label="Close">✕</button>
+      </div>
+    </div>
+    <div class="zoom-stage"><canvas id="zoom-canvas"></canvas></div>
+    <p class="zoom-help">Scroll or pinch to zoom · drag to move · double-click to zoom in · Lines hides the numbered lines · Esc closes</p>
+  </div>
+  <script src="{{ asset_url('app.js') }}"></script>
+  <script src="{{ asset_url('dino-live.js') }}"></script>
+  <script src="{{ asset_url('camera.js') }}"></script>
+  <script src="{{ asset_url('hardware.js') }}"></script>
+  <script src="{{ asset_url('zoom.js') }}"></script>
+  <script src="{{ asset_url('viewers.js') }}"></script>
+  <script src="{{ asset_url('production.js') }}"></script>
+</body>
+</html>

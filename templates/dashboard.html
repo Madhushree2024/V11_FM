@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Production Live Dashboard</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #f5f7fa; color: #111827; min-height: 100vh;
+      display: flex; flex-direction: column; align-items: center;
+      justify-content: center; padding: 20px;
+    }
+    .status {
+      margin-bottom: 12px; font-size: 14px; color: #4b5563;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: #f59e0b; }
+    .dot.live { background: #16a34a; }
+    .board {
+      width: 100%; max-width: 960px; min-height: min(540px, 78vh);
+      display: grid; grid-template: 1fr 1fr / repeat(2, minmax(0, 1fr));
+      border: 1px solid #263846; border-radius: 12px; overflow: hidden;
+      background: #fff; box-shadow: 0 12px 32px #253a4f18;
+    }
+    .cell {
+      display: grid; align-content: center; justify-items: center; gap: 14px;
+      text-align: center; min-width: 0; padding: clamp(12px, 4vw, 40px);
+      overflow-wrap: anywhere;
+    }
+    .cell:nth-child(odd) { border-right: 1px solid #263846; }
+    .cell:nth-child(-n+2) { border-bottom: 1px solid #263846; }
+    .label { color: #384c5b; font-size: clamp(14px, 2.35vw, 23px); font-weight: 650; }
+    .value { color: #132536; font-size: clamp(26px, 6.2vw, 66px); font-weight: 750;
+             font-variant-numeric: tabular-nums; line-height: 1.05; }
+    .cell:last-child { background: #f3f8f4; }
+    .cell:last-child .value { color: #23563f; }
+    @media (max-width: 640px) { body { padding: 12px; } }
+  </style>
+</head>
+<body>
+  <div class="status" role="status">
+    <span id="dot" class="dot"></span>
+    <span id="statusText">Connecting to live server...</span>
+  </div>
+  <main class="board" aria-label="Production dashboard">
+    <div class="cell">
+      <div class="label">Plate size</div>
+      <div class="value" id="plateSize">—</div>
+    </div>
+    <div class="cell">
+      <div class="label">Total plates produced</div>
+      <div class="value" id="totalPlatesProduced">—</div>
+    </div>
+    <div class="cell">
+      <div class="label">Current counting progress</div>
+      <div class="value" id="currentCountingProgress">—</div>
+    </div>
+    <div class="cell">
+      <div class="label" id="verifiedStackLabel">Total verified stacks</div>
+      <div class="value" id="totalVerifiedTarget">—</div>
+    </div>
+  </main>
+  <script>
+    const dot = document.getElementById('dot');
+    const statusText = document.getElementById('statusText');
+    const source = new EventSource('/stream');
+    source.onopen = () => {
+      dot.classList.add('live');
+      statusText.textContent = 'Live';
+    };
+    function render(data = {}) {
+      const size = Number.isSafeInteger(data.verified_stack_size) && data.verified_stack_size > 0
+        ? data.verified_stack_size : null;
+      document.getElementById('verifiedStackLabel').textContent = size === null
+        ? 'Total verified stacks' : `Total verified ${size}-count stacks`;
+      const metrics = {
+        plateSize: data.plate_size,
+        totalPlatesProduced: size !== null && Number.isSafeInteger(data.total_verified_target)
+          ? size * data.total_verified_target : null,
+        currentCountingProgress: data.current_counting_progress ?? data.current_count,
+        totalVerifiedTarget: size === null ? null : data.total_verified_target
+      };
+      for (const [id, value] of Object.entries(metrics))
+        document.getElementById(id).textContent = value ?? '—';
+    }
+    source.onmessage = event => render(JSON.parse(event.data));
+    source.onerror = () => {
+      dot.classList.remove('live');
+      statusText.textContent = 'Reconnecting...';
+    };
+  </script>
+</body>
+</html>

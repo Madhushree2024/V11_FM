@@ -1,0 +1,14 @@
+name = "your-production-dashboard"
+main = "worker.mjs"
+compatibility_date = "2025-08-01"
+workers_dev = true
+preview_urls = false
+[vars]
+KEY_HASH = "REPLACE_WITH_PUBLISH_KEY_HASH"
+[[durable_objects.bindings]]
+name = "BOARD"
+class_name = "Board"
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Board"]
+
